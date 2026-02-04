@@ -1,0 +1,34 @@
+# Git
+.git
+.gitignore
+.github/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+ehthumbs.db
+
+# Documentation
+README.md
+LICENSE
+
+# Tests
+tests/
+*.test
+
+# Local data (should be mounted as volume)
+data/
+config.json
+
+# Logs
+*.log
+logs/
+
+# Editor/IDE files
+*.swp
+*.swo
+*~

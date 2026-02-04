@@ -1,0 +1,13 @@
+services:
+  lumio:
+    build: .
+    container_name: lumio
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    environment:
+      - LOG_LEVEL=info
+
+volumes:
+  data:
+    driver: local

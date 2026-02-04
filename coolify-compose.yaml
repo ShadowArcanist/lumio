@@ -1,0 +1,7 @@
+services:
+  lumio:
+    image: ghcr.io/shadowarcanist/lumio:latest
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    volumes:
+      - lumio-data:/data

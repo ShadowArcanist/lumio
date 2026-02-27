@@ -99,16 +99,29 @@ impl MonitorDaemon {
 
             // Check each monitor sequentially
             for (name, monitor) in &monitors {
-                if let Err(e) = self.check_monitor(name, monitor).await {
-                    error!("Error checking monitor '{}': {}", name, e);
-                }
+                // Check if interval has passed since last check
+                let should_check = if let Some(state) = self.monitor_states.get(name) {
+                    if let Some(last) = state.last_check {
+                        last + Duration::from_secs(monitor.interval) <= Utc::now()
+                    } else {
+                        true
+                    }
+                } else {
+                    true
+                };
 
-                // Small delay between checks to be respectful
-                sleep(Duration::from_millis(100)).await;
+                if should_check {
+                    if let Err(e) = self.check_monitor(name, monitor).await {
+                        error!("Error checking monitor '{}': {}", name, e);
+                    }
+
+                    // Small delay between checks to be respectful
+                    sleep(Duration::from_millis(100)).await;
+                }
             }
 
-            // Short sleep before next iteration
-            sleep(Duration::from_secs(1)).await;
+            // Sleep less since we might not check all monitors each iteration
+            sleep(Duration::from_millis(500)).await;
         }
     }
 

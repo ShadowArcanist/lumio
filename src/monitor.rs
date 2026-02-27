@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::RwLock;
 use tokio::time::sleep;
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 pub struct MonitorDaemon {
     config_manager: Arc<RwLock<ConfigManager>>,
@@ -142,6 +142,7 @@ impl MonitorDaemon {
         }
 
         let _start_time = Utc::now();
+        debug!("Checking uptime for monitor '{}' at endpoint '{}'", name, monitor.endpoint);
         let response = request.send().await;
         let check_time = Utc::now();
 

@@ -87,8 +87,26 @@ impl MonitorDaemon {
                     }
                 }
                 // Clean up removed monitors
+                let removed: Vec<String> = self
+                    .monitor_states
+                    .keys()
+                    .filter(|name| !config.monitors.contains_key(name.as_str()))
+                    .cloned()
+                    .collect();
+
                 self.monitor_states
                     .retain(|name, _| config.monitors.contains_key(name));
+
+                // Also clean up orphaned downtime entries for removed monitors
+                if !removed.is_empty() {
+                    let mut config_manager = self.config_manager.write().await;
+                    for name in &removed {
+                        if let Err(e) = config_manager.remove_downtime(name).await {
+                            error!("Failed to clean up downtime entry for removed monitor '{}': {}", name, e);
+                        }
+                    }
+                    info!("Cleaned up {} removed monitor(s)", removed.len());
+                }
             }
 
             // Get current config
@@ -212,13 +230,25 @@ impl MonitorDaemon {
 
         let new_state = if is_healthy {
             // Monitor is up
+            let mut recovered = true;
             if was_down {
                 // It was down, now it's up - send recovery notification with current status
-                self.handle_recovery(name, monitor, status_code).await?;
+                match self.handle_recovery(name, monitor, status_code).await {
+                    Ok(fully_recovered) => {
+                        recovered = fully_recovered;
+                        if !fully_recovered {
+                            warn!("Recovery notification failed for '{}', will retry next check", name);
+                        }
+                    }
+                    Err(e) => {
+                        error!("Failed to handle recovery for '{}': {}", name, e);
+                        recovered = false;
+                    }
+                }
             }
 
             MonitorState {
-                is_down: false,
+                is_down: !recovered,
                 consecutive_failures: 0,
                 last_check: Some(check_time),
             }
@@ -228,8 +258,11 @@ impl MonitorDaemon {
 
             if new_failures >= monitor.retries && !was_down {
                 // Mark as down and send notification
-                self.handle_downtime(name, monitor, &failure_reason, status_code, check_time)
-                    .await?;
+                if let Err(e) = self.handle_downtime(name, monitor, &failure_reason, status_code, check_time)
+                    .await
+                {
+                    error!("Failed to handle downtime for '{}': {}", name, e);
+                }
             } else if was_down {
                 // Already down, update last checked time
                 let timestamp = check_time.to_rfc3339();
@@ -281,7 +314,7 @@ impl MonitorDaemon {
         }
 
         // Send Discord notification
-        let notifier = DiscordNotifier::new(&monitor.webhook_url);
+        let notifier = DiscordNotifier::new(&monitor.webhook_url, &self.client);
         let display_name = monitor.get_display_name();
         if let Err(e) = notifier
             .send_unavailable(
@@ -301,7 +334,9 @@ impl MonitorDaemon {
         Ok(())
     }
 
-    async fn handle_recovery(&mut self, name: &str, monitor: &Monitor, current_status_code: u16) -> Result<()> {
+    /// Returns Ok(true) if recovery was fully handled (notification sent + downtime entry removed).
+    /// Returns Ok(false) if notification failed — caller should keep is_down=true to retry.
+    async fn handle_recovery(&mut self, name: &str, monitor: &Monitor, current_status_code: u16) -> Result<bool> {
         let recovery_time = Utc::now();
 
         // Get downtime start time
@@ -312,7 +347,8 @@ impl MonitorDaemon {
                     .map_err(|e| anyhow::anyhow!("Failed to parse downtime start time: {}", e))?
                     .with_timezone(&chrono::Utc)
             } else {
-                return Ok(());
+                // No downtime entry found — nothing to clean up, treat as recovered
+                return Ok(true);
             }
         };
 
@@ -321,9 +357,9 @@ impl MonitorDaemon {
         let duration_str = format_duration(&duration);
 
         // Send Discord notification with CURRENT status code (not the one that caused downtime)
-        let notifier = DiscordNotifier::new(&monitor.webhook_url);
+        let notifier = DiscordNotifier::new(&monitor.webhook_url, &self.client);
         let display_name = monitor.get_display_name();
-        let success = notifier
+        let success = match notifier
             .send_operational(
                 name,
                 display_name,
@@ -332,7 +368,14 @@ impl MonitorDaemon {
                 &duration_str,
                 monitor.role_id.as_deref(),
             )
-            .await?;
+            .await
+        {
+            Ok(s) => s,
+            Err(e) => {
+                error!("Failed to send recovery notification for '{}': {}", name, e);
+                return Ok(false);
+            }
+        };
 
         if success {
             // Remove from downtime.json only after successful notification
@@ -342,14 +385,14 @@ impl MonitorDaemon {
                 "Recovery notification sent for '{}' (downtime: {})",
                 name, duration_str
             );
+            Ok(true)
         } else {
             warn!(
                 "Failed to send recovery notification for '{}' - keeping downtime entry",
                 name
             );
+            Ok(false)
         }
-
-        Ok(())
     }
 }
 

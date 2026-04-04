@@ -2,6 +2,7 @@ use crate::config::ConfigManager;
 use crate::discord::DiscordNotifier;
 use crate::models::{Monitor, StatusRange};
 use anyhow::{bail, Result};
+use reqwest::Client;
 use clap::{Args, Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use sysinfo::{get_current_pid, System};
@@ -399,7 +400,8 @@ pub async fn test_notification(config_path: &str, name: &str, status: &str) -> R
         .get(&normalized_name)
         .ok_or_else(|| anyhow::anyhow!("Monitor '{}' not found", normalized_name))?;
 
-    let notifier = DiscordNotifier::new(&monitor.webhook_url);
+    let client = Client::new();
+    let notifier = DiscordNotifier::new(&monitor.webhook_url, &client);
 
     let display_name = monitor.get_display_name();
 

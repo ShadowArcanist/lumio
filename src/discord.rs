@@ -3,16 +3,16 @@ use reqwest::Client;
 use serde_json::json;
 use tracing::{error, info};
 
-pub struct DiscordNotifier {
+pub struct DiscordNotifier<'a> {
     webhook_url: String,
-    client: Client,
+    client: &'a Client,
 }
 
-impl DiscordNotifier {
-    pub fn new(webhook_url: &str) -> Self {
+impl<'a> DiscordNotifier<'a> {
+    pub fn new(webhook_url: &str, client: &'a Client) -> Self {
         Self {
             webhook_url: webhook_url.to_string(),
-            client: Client::new(),
+            client,
         }
     }
 

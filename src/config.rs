@@ -145,9 +145,11 @@ impl ConfigManager {
                 let config: Config = serde_json::from_str(&content)?;
                 Ok(config)
             }
-            Err(_) => {
-                // Return default config if file doesn't exist
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 Ok(Config::default())
+            }
+            Err(e) => {
+                Err(anyhow::anyhow!("Failed to read config file '{}': {}", path, e))
             }
         }
     }
@@ -164,7 +166,10 @@ impl ConfigManager {
                 let store: DowntimeStore = serde_json::from_str(&content)?;
                 Ok(store)
             }
-            Err(_) => Ok(HashMap::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
+            Err(e) => {
+                Err(anyhow::anyhow!("Failed to read downtime file '{}': {}", path, e))
+            }
         }
     }
 
